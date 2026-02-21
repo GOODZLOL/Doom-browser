@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>DOOM - Browser Edition</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    background: #000; width: 100%; height: 100%;
+    overflow: hidden; font-family: 'Courier New', monospace;
+    user-select: none; touch-action: none;
+  }
+  #title-screen {
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, #1a0000 0%, #000 70%);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 200; cursor: pointer;
+  }
+  #title-logo {
+    font-size: clamp(56px, 18vw, 120px); font-weight: 900; color: #ff2200;
+    letter-spacing: -4px;
+    text-shadow: 0 0 40px #ff4400, 0 0 80px #ff2200, 4px 4px 0 #880000;
+    animation: pulse 1.5s ease-in-out infinite;
+    font-family: Impact, Arial Black, sans-serif;
+  }
+  @keyframes pulse {
+    0%,100% { text-shadow: 0 0 40px #ff4400, 0 0 80px #ff2200, 4px 4px 0 #880000; }
+    50% { text-shadow: 0 0 80px #ff6600, 0 0 120px #ff4400, 4px 4px 0 #880000; }
+  }
+  #title-sub { color: #666; font-size: clamp(10px,3vw,14px); letter-spacing: 6px; margin-top: 16px; text-transform: uppercase; }
+  #title-click { color: #ff4400; font-size: clamp(14px,4vw,20px); margin-top: 50px; animation: blink 1s step-end infinite; letter-spacing: 3px; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  #game-wrapper { display: none; position: fixed; inset: 0; flex-direction: column; }
+
+  #canvas-area { position: relative; flex: 1; overflow: hidden; background: #000; }
+  #gameCanvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
+
+  #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); pointer-events: none; z-index: 5; }
+
+  #message {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    color: #ff4400; font-size: clamp(13px,4vw,20px);
+    letter-spacing: 3px; text-transform: uppercase; opacity: 0;
+    transition: opacity 0.3s; text-shadow: 0 0 10px #ff4400;
+    pointer-events: none; white-space: nowrap; z-index: 10;
+  }
+
+  #hud {
+    flex-shrink: 0; width: 100%; height: clamp(50px,10vh,78px);
+    background: #0f0500; border-top: 2px solid #ff4400;
+    display: flex; align-items: center; padding: 0 10px; gap: clamp(8px,2.5vw,26px); z-index: 10;
+  }
+  .hud-face {
+    width: clamp(34px,7vw,50px); height: clamp(34px,7vw,50px);
+    background: #222; border: 2px solid #555;
+    display: flex; align-items: center; justify-content: center;
+    font-size: clamp(16px,4vw,26px); flex-shrink: 0;
+  }
+  .hud-section { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+  .hud-flex { flex: 1; }
+  .hud-label { color: #770000; font-size: clamp(7px,1.6vw,11px); letter-spacing: 1px; text-transform: uppercase; }
+  .hud-value { color: #ff4400; font-size: clamp(15px,4.5vw,26px); font-weight: bold; line-height: 1; font-family: Impact, sans-serif; }
+  #ammo-display { color: #ff8800; }
+  #health-display { color: #ff2200; }
+  #score-display { color: #ffff00; }
+  #armor-display { color: #4488ff; }
+  #kills-display { color: #ffff00; }
+
+  /* Mobile controls */
+  #mobile-controls { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+
+  /* Look zone — right side drag to turn */
+  #look-zone {
+    position: absolute; right: 0; bottom: 0;
+    width: 42%; height: 55%; pointer-events: all;
+  }
+
+  /* D-pad container — bottom left */
+  #dpad {
+    position: absolute; left: clamp(10px,3vw,24px); bottom: clamp(10px,3vw,20px);
+    width: clamp(150px,38vw,190px); height: clamp(150px,38vw,190px);
+    pointer-events: none;
+  }
+  .dpad-btn {
+    position: absolute;
+    width: clamp(46px,12vw,60px); height: clamp(46px,12vw,60px);
+    background: rgba(20,10,0,0.82);
+    border: 2px solid rgba(255,80,0,0.55);
+    border-radius: 8px;
+    color: #ff8844; font-size: clamp(18px,5vw,26px);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: all;
+    transition: background 0.07s, transform 0.07s;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  }
+  .dpad-btn:active, .dpad-btn.pressed {
+    background: rgba(180,50,0,0.85);
+    transform: scale(0.91);
+    border-color: #ff4400;
+  }
+  /* up: top-center, down: bottom-center, left: mid-left, right: mid-right */
+  #dpad-up    { top: 0;   left: 50%; transform: translateX(-50%); }
+  #dpad-up.pressed { transform: translateX(-50%) scale(0.91); }
+  #dpad-down  { bottom: 0; left: 50%; transform: translateX(-50%); }
+  #dpad-down.pressed { transform: translateX(-50%) scale(0.91); }
+  #dpad-left  { left: 0;  top: 50%; transform: translateY(-50%); }
+  #dpad-left.pressed { transform: translateY(-50%) scale(0.91); }
+  #dpad-right { right: 0; top: 50%; transform: translateY(-50%); }
+  #dpad-right.pressed { transform: translateY(-50%) scale(0.91); }
+
+  /* Rotation buttons — bottom right above shoot btn */
+  #rot-btns {
+    position: absolute;
+    right: clamp(14px,4vw,32px);
+    bottom: clamp(100px,22vw,140px);
+    display: flex; gap: clamp(6px,2vw,12px);
+    pointer-events: none;
+  }
+  .rot-btn {
+    width: clamp(46px,12vw,60px); height: clamp(46px,12vw,60px);
+    background: rgba(20,10,0,0.82);
+    border: 2px solid rgba(255,80,0,0.55);
+    border-radius: 8px;
+    color: #ff8844; font-size: clamp(18px,5vw,24px);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: all;
+    transition: background 0.07s, transform 0.07s;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  }
+  .rot-btn:active, .rot-btn.pressed { background: rgba(180,50,0,0.85); transform: scale(0.91); border-color: #ff4400; }
+
+  /* Shoot button */
+  #shoot-btn {
+    position: absolute;
+    right: clamp(14px,4vw,32px); bottom: clamp(14px,4vw,32px);
+    width: clamp(62px,16vw,88px); height: clamp(62px,16vw,88px);
+    border-radius: 50%;
+    background: radial-gradient(circle, #cc2200, #660000);
+    border: 3px solid #ff4400; color: #fff;
+    font-size: clamp(22px,7vw,34px);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: all;
+    box-shadow: 0 0 22px rgba(255,80,0,0.55);
+    transition: transform 0.08s, background 0.08s;
+  }
+  #shoot-btn:active { background: radial-gradient(circle, #ff5500, #880000); transform: scale(0.91); }
+
+  /* Keys hint (desktop only) */
+  #keys-hint { position: absolute; bottom: 6px; left: 0; width: 100%; text-align: center; color: #444; font-size: 10px; letter-spacing: 2px; pointer-events: none; z-index: 8; }
+
+  #game-over {
+    position: absolute; inset: 0; background: rgba(0,0,0,0.88);
+    display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 50;
+  }
+  #game-over h1 { color: #ff0000; font-size: clamp(36px,12vw,72px); font-family: Impact, sans-serif; letter-spacing: 8px; text-shadow: 0 0 30px #ff0000; }
+  #game-over p { color: #ff8800; margin-top: 16px; font-size: clamp(13px,4vw,20px); }
+  #game-over button {
+    margin-top: 28px; padding: clamp(10px,3vw,14px) clamp(22px,7vw,46px);
+    background: #880000; color: #fff; border: 2px solid #ff2200;
+    font-size: clamp(16px,5vw,22px); cursor: pointer; letter-spacing: 3px;
+    font-family: Impact, sans-serif; text-transform: uppercase; border-radius: 2px;
+  }
+  #game-over button:active { background: #ff2200; }
+</style>
+</head>
+<body>
+
+<div id="title-screen" onclick="startGame()">
+  <div id="title-logo">DOOM</div>
+  <div id="title-sub">Browser Edition · 2026</div>
+  <div id="title-click">[ TAP TO START ]</div>
+</div>
+
+<div id="game-wrapper">
+  <div id="canvas-area">
+    <canvas id="gameCanvas"></canvas>
+    <svg id="crosshair" width="24" height="24">
+      <line x1="12" y1="0" x2="12" y2="24" stroke="#fff" stroke-width="1.5" opacity="0.7"/>
+      <line x1="0" y1="12" x2="24" y2="12" stroke="#fff" stroke-width="1.5" opacity="0.7"/>
+      <circle cx="12" cy="12" r="2" fill="none" stroke="#ff4400" stroke-width="1"/>
+    </svg>
+    <div id="message"></div>
+    <div id="keys-hint">WASD / ARROWS: Move &nbsp;·&nbsp; Mouse: Look &nbsp;·&nbsp; CLICK / SPACE: Shoot &nbsp;·&nbsp; SHIFT: Run</div>
+
+    <div id="mobile-controls">
+      <!-- D-pad: forward/back/strafe -->
+      <div id="dpad">
+        <div class="dpad-btn" id="dpad-up">▲</div>
+        <div class="dpad-btn" id="dpad-down">▼</div>
+        <div class="dpad-btn" id="dpad-left">◀</div>
+        <div class="dpad-btn" id="dpad-right">▶</div>
+      </div>
+      <!-- Rotation buttons -->
+      <div id="rot-btns">
+        <div class="rot-btn" id="rot-left">↺</div>
+        <div class="rot-btn" id="rot-right">↻</div>
+      </div>
+      <!-- Look-drag zone -->
+      <div id="look-zone"></div>
+      <div id="shoot-btn">🔥</div>
+    </div>
+
+    <div id="game-over">
+      <h1>YOU DIED</h1>
+      <p id="final-score"></p>
+      <button onclick="restartGame()">PLAY AGAIN</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="hud-face" id="face">😐</div>
+    <div class="hud-section">
+      <div class="hud-label">HP</div>
+      <div class="hud-value" id="health-display">100</div>
+    </div>
+    <div class="hud-section">
+      <div class="hud-label">ARM</div>
+      <div class="hud-value" id="armor-display">50</div>
+    </div>
+    <div class="hud-section hud-flex">
+      <div class="hud-label">AMMO</div>
+      <div class="hud-value" id="ammo-display">50</div>
+    </div>
+    <div class="hud-section">
+      <div class="hud-label">SCORE</div>
+      <div class="hud-value" id="score-display">0</div>
+    </div>
+    <div class="hud-section">
+      <div class="hud-label">KILLS</div>
+      <div class="hud-value" id="kills-display">0</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== CONSTANTS =====
+const FOV = Math.PI / 3;
+const NUM_RAYS = 160;
+const RAY_STEP = FOV / NUM_RAYS;
+const MAX_DEPTH = 20;
+const MOVE_SPEED = 2.8;
+const ROT_SPEED = 2.0;
+const ENEMY_SPEED = 1.8;
+const SHOOT_CD = 320;
+
+
+// ===== MAP =====
+const MAP = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,0,0,0,0,0,0,0,0,0,1,1,1,0,0,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,1],
+  [1,0,0,0,0,0,0,1,1,1,0,0,0,0,1,0,1,0,0,1],
+  [1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,0,0,0,0,0,1,1,1,0,0,0,0,0,0,1],
+  [1,0,0,0,1,1,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+  [1,0,0,0,0,0,0,0,0,0,1,0,0,0,1,1,0,0,0,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1],
+  [1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+];
+const MAP_W = MAP[0].length, MAP_H = MAP.length;
+
+// ===== GLOBALS =====
+let player = {};
+let enemies = [], pickups = [];
+let lastShootTime = 0, gameRunning = false;
+let weaponBob = 0, weaponFire = 0, damageFlash = 0;
+let W = 0, H = 0, HALF_H = 0;
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  const area = document.getElementById('canvas-area');
+  W = area.clientWidth; H = area.clientHeight; HALF_H = H / 2;
+  canvas.width = Math.round(W); canvas.height = Math.round(H);
+}
+
+// ===== DEVICE DETECT =====
+const isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
+// ===== KEYBOARD =====
+const keys = {};
+let mouseDX = 0, pointerLocked = false;
+
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') { e.preventDefault(); shoot(); }
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('click', () => {
+  if (gameRunning && !isMobile) { shoot(); canvas.requestPointerLock(); }
+});
+document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; });
+document.addEventListener('mousemove', e => {
+  if (pointerLocked && gameRunning) mouseDX += e.movementX * 0.003;
+});
+
+// ===== D-PAD TOUCH BUTTONS =====
+const dpadState = { up:false, down:false, left:false, right:false, rotL:false, rotR:false };
+
+function setupDpadBtn(id, key) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  function press(e) { e.preventDefault(); dpadState[key]=true; el.classList.add('pressed'); }
+  function release(e) { e.preventDefault(); dpadState[key]=false; el.classList.remove('pressed'); }
+  el.addEventListener('touchstart', press, {passive:false});
+  el.addEventListener('touchend', release, {passive:false});
+  el.addEventListener('touchcancel', release, {passive:false});
+  el.addEventListener('mousedown', press);
+  el.addEventListener('mouseup', release);
+  el.addEventListener('mouseleave', release);
+}
+setupDpadBtn('dpad-up',    'up');
+setupDpadBtn('dpad-down',  'down');
+setupDpadBtn('dpad-left',  'left');
+setupDpadBtn('dpad-right', 'right');
+setupDpadBtn('rot-left',   'rotL');
+setupDpadBtn('rot-right',  'rotR');
+
+// Look-drag zone (right side — swipe to turn)
+let look = { active:false, id:null, lx:0, ly:0 };
+const lZone = document.getElementById('look-zone');
+lZone.addEventListener('touchstart', e=>{ e.preventDefault(); for(let t of e.changedTouches) if(!look.active){look={active:true,id:t.identifier,lx:t.clientX,ly:t.clientY};} }, {passive:false});
+lZone.addEventListener('touchmove',  e=>{ e.preventDefault(); for(let t of e.changedTouches) if(t.identifier===look.id){mouseDX+=(t.clientX-look.lx)*0.007; look.lx=t.clientX; look.ly=t.clientY;} }, {passive:false});
+lZone.addEventListener('touchend',   e=>{ e.preventDefault(); for(let t of e.changedTouches) if(t.identifier===look.id){look.active=false;} }, {passive:false});
+lZone.addEventListener('touchcancel',e=>{ look.active=false; }, {passive:false});
+
+const shootBtnEl = document.getElementById('shoot-btn');
+shootBtnEl.addEventListener('touchstart', e => { e.preventDefault(); shoot(); }, {passive:false});
+shootBtnEl.addEventListener('click', e => { e.preventDefault(); shoot(); });
+
+// ===== RAYCAST =====
+function castRay(angle) {
+  let sin=Math.sin(angle), cos=Math.cos(angle);
+  for (let d=0.06; d<MAX_DEPTH; d+=0.06) {
+    let tx=Math.floor(player.x+cos*d), ty=Math.floor(player.y+sin*d);
+    if (tx<0||tx>=MAP_W||ty<0||ty>=MAP_H) return {dist:d, shade:0.4};
+    if (MAP[ty][tx]===1) {
+      let shade = Math.abs(cos)>Math.abs(sin) ? 1.0 : 0.65;
+      return {dist: d*Math.cos(angle-player.angle), shade};
+    }
+  }
+  return {dist:MAX_DEPTH, shade:0.5};
+}
+
+// ===== SPRITE =====
+function drawSprite(sx, sy, type, zBuf) {
+  let dx=sx-player.x, dy=sy-player.y, dist=Math.sqrt(dx*dx+dy*dy);
+  if (dist<0.3) return;
+  let sa=Math.atan2(dy,dx)-player.angle;
+  while(sa>Math.PI) sa-=2*Math.PI; while(sa<-Math.PI) sa+=2*Math.PI;
+  if (Math.abs(sa)>FOV*0.65) return;
+  let sX=(0.5+sa/FOV)*W, sH=Math.min(H/dist*0.9,H), sW=sH;
+  let left=sX-sW/2, top=HALF_H-sH/2;
+  let c0=Math.floor(left*NUM_RAYS/W), c1=Math.floor((left+sW)*NUM_RAYS/W);
+  let vis=false;
+  for (let c=Math.max(0,c0);c<=Math.min(NUM_RAYS-1,c1);c++) if(zBuf[c]>dist){vis=true;break;}
+  if (!vis) return;
+  let bright=Math.max(0.2, 1-dist/12);
+  ctx.save(); ctx.globalAlpha=Math.min(1,bright+0.1);
+  if (type==='enemy') {
+    let r=Math.floor(190*bright),g=Math.floor(55*bright),b=Math.floor(20*bright);
+    ctx.fillStyle=`rgb(${r},${g},${b})`; ctx.fillRect(left+sW*.25,top+sH*.22,sW*.5,sH*.58);
+    let hr=Math.floor(210*bright),hg=Math.floor(80*bright),hb=Math.floor(30*bright);
+    ctx.fillStyle=`rgb(${hr},${hg},${hb})`; ctx.fillRect(left+sW*.3,top,sW*.4,sH*.28);
+    ctx.fillStyle='#ffff00';
+    ctx.fillRect(left+sW*.35,top+sH*.09,sW*.09,sH*.07);
+    ctx.fillRect(left+sW*.56,top+sH*.09,sW*.09,sH*.07);
+    ctx.fillStyle=`rgb(${Math.floor(110*bright)},${Math.floor(35*bright)},0)`;
+    ctx.beginPath();ctx.moveTo(left+sW*.36,top);ctx.lineTo(left+sW*.31,top-sH*.11);ctx.lineTo(left+sW*.43,top+sH*.04);ctx.fill();
+    ctx.beginPath();ctx.moveTo(left+sW*.64,top);ctx.lineTo(left+sW*.69,top-sH*.11);ctx.lineTo(left+sW*.57,top+sH*.04);ctx.fill();
+    ctx.fillStyle=`rgb(${r},${g},${b})`;
+    ctx.fillRect(left+sW*.06,top+sH*.3,sW*.19,sH*.28);
+    ctx.fillRect(left+sW*.75,top+sH*.3,sW*.19,sH*.28);
+    ctx.fillStyle=`rgb(${Math.floor(140*bright)},${Math.floor(40*bright)},0)`;
+    ctx.fillRect(left+sW*.3,top+sH*.78,sW*.17,sH*.22);
+    ctx.fillRect(left+sW*.53,top+sH*.78,sW*.17,sH*.22);
+  } else {
+    ctx.fillStyle='#00ff55'; ctx.beginPath(); ctx.arc(left+sW/2,HALF_H,sH*.18,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.font=`bold ${Math.floor(sH*.22)}px Arial`; ctx.textAlign='center';
+    ctx.fillText('+',left+sW/2,HALF_H+sH*.07);
+  }
+  ctx.restore();
+}
+
+// ===== WEAPON =====
+function drawWeapon() {
+  let bob=Math.sin(weaponBob)*7, fireOff=weaponFire>0?-18:0;
+  let sc=Math.min(W,H)/450;
+  let bx=W/2-80*sc, by=H-145*sc+bob+fireOff;
+  ctx.save();
+  ctx.fillStyle='#666'; ctx.fillRect(bx+60*sc,by+18*sc,18*sc,88*sc);
+  ctx.fillStyle='#888'; ctx.fillRect(bx+60*sc,by+18*sc,8*sc,88*sc);
+  ctx.fillStyle='#555'; ctx.fillRect(bx+38*sc,by+48*sc,50*sc,50*sc);
+  ctx.fillStyle='#777'; ctx.fillRect(bx+38*sc,by+48*sc,22*sc,20*sc);
+  ctx.fillStyle='#6B3410'; ctx.fillRect(bx+28*sc,by+78*sc,30*sc,40*sc); ctx.fillRect(bx+8*sc,by+98*sc,30*sc,24*sc);
+  ctx.fillStyle='#555'; ctx.fillRect(bx+36*sc,by+93*sc,14*sc,10*sc);
+  if (weaponFire>0) {
+    ctx.globalAlpha=weaponFire/220; ctx.fillStyle='#ffcc00'; ctx.beginPath(); ctx.arc(bx+69*sc,by+18*sc,24*sc,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha=weaponFire/300; ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(bx+69*sc,by+18*sc,10*sc,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ===== SHOOT =====
+function shoot() {
+  if (!gameRunning) return;
+  let now=Date.now();
+  if (now-lastShootTime<SHOOT_CD) return;
+  if (player.ammo<=0) { showMsg('NO AMMO!'); return; }
+  lastShootTime=now; player.ammo--; weaponFire=200; updateHUD();
+  let best=Infinity, bestE=null;
+  for (let e of enemies) {
+    if (!e.alive) continue;
+    let dx=e.x-player.x, dy=e.y-player.y, dist=Math.sqrt(dx*dx+dy*dy);
+    let ang=Math.atan2(dy,dx)-player.angle;
+    while(ang>Math.PI)ang-=2*Math.PI; while(ang<-Math.PI)ang+=2*Math.PI;
+    if (Math.abs(ang)<0.22 && dist<MAX_DEPTH) {
+      let blocked=false, a2=Math.atan2(dy,dx);
+      for (let d=0.5;d<dist-0.5;d+=0.2) {
+        let tx=Math.floor(player.x+Math.cos(a2)*d), ty=Math.floor(player.y+Math.sin(a2)*d);
+        if (MAP[ty]&&MAP[ty][tx]===1){blocked=true;break;}
+      }
+      if (!blocked&&dist<best){best=dist;bestE=e;}
+    }
+  }
+  if (bestE) {
+    bestE.health-=Math.max(10,40-best*2); bestE.state='chase';
+    if (bestE.health<=0){bestE.alive=false;player.kills++;player.score+=200;showMsg('+200 KILL!');updateHUD();}
+  }
+}
+
+// ===== ENEMIES =====
+function updateEnemies(dt) {
+  for (let e of enemies) {
+    if (!e.alive) continue;
+    let dx=player.x-e.x, dy=player.y-e.y, dist=Math.sqrt(dx*dx+dy*dy);
+    if (dist<9) e.state='chase';
+    if (e.state==='chase') {
+      let spd=ENEMY_SPEED*dt;
+      // Keep enemies at least 0.85 units from player (so they never clip inside you)
+      if (dist > 0.85) {
+        let nx=e.x+(dx/dist)*spd, ny=e.y+(dy/dist)*spd;
+        // Also don't move if it would put enemy too close to player
+        let newDist=Math.hypot(nx-player.x, ny-player.y);
+        if (newDist >= 0.85) {
+          if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(nx)]===0){e.x=nx;e.y=ny;}
+        }
+      }
+      if (dist<0.85) {
+        let now=Date.now();
+        if (!e.lastAttack||now-e.lastAttack>400) {
+          e.lastAttack=now;
+          let dmg=15,eff=dmg;
+          if (player.armor>0){let abs=Math.min(player.armor,dmg*.5);player.armor-=abs;eff=dmg-abs;}
+          player.health-=eff; damageFlash=255; updateHUD();
+          if (player.health<=0) gameOver();
+        }
+      }
+      // Regen health aggressively when not at max
+      if (e.health < e.maxHealth) {
+        e.health = Math.min(e.maxHealth, e.health + e.maxHealth * 0.12 * dt);
+      }
+    }
+  }
+}
+
+// ===== PICKUPS =====
+function checkPickups() {
+  for (let p of pickups) {
+    if (!p.active) continue;
+    let dx=player.x-p.x, dy=player.y-p.y;
+    if (dx*dx+dy*dy<0.5) {
+      p.active=false;
+      if (p.type==='health'){player.health=Math.min(100,player.health+25);showMsg('+25 HEALTH!');}
+      else{player.ammo=Math.min(99,player.ammo+20);showMsg('+20 AMMO!');}
+      updateHUD();
+    }
+  }
+}
+
+// ===== HUD =====
+function updateHUD() {
+  document.getElementById('health-display').textContent=Math.max(0,Math.floor(player.health));
+  document.getElementById('armor-display').textContent=Math.max(0,Math.floor(player.armor));
+  document.getElementById('ammo-display').textContent=player.ammo;
+  document.getElementById('score-display').textContent=player.score;
+  document.getElementById('kills-display').textContent=player.kills;
+  let hp=player.health, face=document.getElementById('face');
+  face.textContent=hp>75?'😐':hp>50?'😟':hp>25?'😨':'😱';
+}
+
+let msgTO;
+function showMsg(txt) {
+  let el=document.getElementById('message'); el.textContent=txt; el.style.opacity='1';
+  clearTimeout(msgTO); msgTO=setTimeout(()=>el.style.opacity='0',1600);
+}
+
+// ===== GAME OVER =====
+function gameOver() {
+  gameRunning=false;
+  document.getElementById('game-over').style.display='flex';
+  document.getElementById('final-score').textContent=`Score: ${player.score} | Kills: ${player.kills}`;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// ===== MAIN LOOP =====
+let lastTime = 0;
+function gameLoop(ts) {
+  if (!gameRunning) return;
+  let dt=Math.min((ts-lastTime)/1000, 0.05); lastTime=ts;
+  let spd=(keys['ShiftLeft']||keys['ShiftRight'])?MOVE_SPEED*1.6:MOVE_SPEED;
+  let moving=false;
+
+  // Keyboard
+  if (keys['KeyW']||keys['ArrowUp']) {
+    let nx=player.x+Math.cos(player.angle)*spd*dt, ny=player.y+Math.sin(player.angle)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (keys['KeyS']||keys['ArrowDown']) {
+    let nx=player.x-Math.cos(player.angle)*spd*dt, ny=player.y-Math.sin(player.angle)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (keys['KeyA']||keys['ArrowLeft']) player.angle-=ROT_SPEED*dt;
+  if (keys['KeyD']||keys['ArrowRight']) player.angle+=ROT_SPEED*dt;
+
+  // D-pad movement
+  if (dpadState.up) {
+    let nx=player.x+Math.cos(player.angle)*spd*dt, ny=player.y+Math.sin(player.angle)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (dpadState.down) {
+    let nx=player.x-Math.cos(player.angle)*spd*dt, ny=player.y-Math.sin(player.angle)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (dpadState.left) {
+    // strafe left
+    let sa=player.angle-Math.PI/2;
+    let nx=player.x+Math.cos(sa)*spd*dt, ny=player.y+Math.sin(sa)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (dpadState.right) {
+    // strafe right
+    let sa=player.angle+Math.PI/2;
+    let nx=player.x+Math.cos(sa)*spd*dt, ny=player.y+Math.sin(sa)*spd*dt;
+    if (MAP[Math.floor(player.y)]&&MAP[Math.floor(player.y)][Math.floor(nx)]===0) player.x=nx;
+    if (MAP[Math.floor(ny)]&&MAP[Math.floor(ny)][Math.floor(player.x)]===0) player.y=ny;
+    moving=true;
+  }
+  if (dpadState.rotL) { player.angle -= ROT_SPEED*dt; }
+  if (dpadState.rotR) { player.angle += ROT_SPEED*dt; }
+
+  player.angle+=mouseDX; mouseDX=0;
+  if (moving) weaponBob+=dt*8;
+  if (weaponFire>0) weaponFire-=dt*600;
+  updateEnemies(dt); checkPickups();
+
+  // ===== RENDER =====
+  if (!W) { requestAnimationFrame(gameLoop); return; }
+
+  let sky=ctx.createLinearGradient(0,0,0,HALF_H);
+  sky.addColorStop(0,'#090004'); sky.addColorStop(1,'#18000e');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,HALF_H);
+
+  let fl=ctx.createLinearGradient(0,HALF_H,0,H);
+  fl.addColorStop(0,'#0e0700'); fl.addColorStop(1,'#040200');
+  ctx.fillStyle=fl; ctx.fillRect(0,HALF_H,W,HALF_H);
+
+  let zBuf=new Float32Array(NUM_RAYS);
+  let cW=Math.ceil(W/NUM_RAYS)+1;
+  for (let i=0;i<NUM_RAYS;i++) {
+    let ra=player.angle-FOV/2+i*RAY_STEP;
+    let {dist,shade}=castRay(ra);
+    zBuf[i]=dist;
+    let cx=Math.floor(i*W/NUM_RAYS);
+    let wH=Math.min(H/dist*0.9,H), wT=HALF_H-wH/2;
+    let br=Math.max(0.08,shade/(1+dist*0.15));
+    ctx.fillStyle=`rgb(${Math.floor(175*br)},${Math.floor(58*br)},${Math.floor(18*br)})`;
+    ctx.fillRect(cx,wT,cW,wH);
+    ctx.fillStyle=`rgba(0,0,0,${Math.min(0.6,dist/MAX_DEPTH)})`;
+    ctx.fillRect(cx,wT,cW,wH);
+  }
+
+  let sprites=[];
+  for (let e of enemies) if(e.alive) sprites.push({x:e.x,y:e.y,type:'enemy',dist:Math.hypot(e.x-player.x,e.y-player.y)});
+  for (let p of pickups) if(p.active) sprites.push({x:p.x,y:p.y,type:'pickup',dist:Math.hypot(p.x-player.x,p.y-player.y)});
+  sprites.sort((a,b)=>b.dist-a.dist);
+  for (let s of sprites) drawSprite(s.x,s.y,s.type,zBuf);
+
+  drawWeapon();
+
+  if (damageFlash>0) {
+    ctx.fillStyle=`rgba(220,0,0,${damageFlash/900})`; ctx.fillRect(0,0,W,H);
+    let g=ctx.createRadialGradient(W/2,H/2,H*.2,W/2,H/2,H*.8);
+    g.addColorStop(0,'transparent'); g.addColorStop(1,`rgba(220,0,0,${damageFlash/600})`);
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    damageFlash=Math.max(0,damageFlash-280*dt);
+  }
+
+  let vign=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.85);
+  vign.addColorStop(0,'transparent'); vign.addColorStop(1,'rgba(0,0,0,0.42)');
+  ctx.fillStyle=vign; ctx.fillRect(0,0,W,H);
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ===== INIT =====
+function spawnEnemies() {
+  enemies=[
+    {x:5,y:10,health:60,maxHealth:60,alive:true,state:'idle'},{x:12,y:3,health:60,maxHealth:60,alive:true,state:'idle'},
+    {x:16,y:5,health:60,maxHealth:60,alive:true,state:'idle'},{x:10,y:12,health:60,maxHealth:60,alive:true,state:'idle'},
+    {x:7,y:7,health:60,maxHealth:60,alive:true,state:'idle'},{x:14,y:10,health:60,maxHealth:60,alive:true,state:'idle'},
+    {x:17,y:13,health:60,maxHealth:60,alive:true,state:'idle'},{x:3,y:13,health:80,maxHealth:80,alive:true,state:'idle'},
+  ];
+}
+
+function startGame() {
+  document.getElementById('title-screen').style.display='none';
+  document.getElementById('game-wrapper').style.display='flex';
+  if (isMobile) {
+    document.getElementById('mobile-controls').style.display='block';
+    document.getElementById('crosshair').style.display='none';
+    document.getElementById('keys-hint').style.display='none';
+  }
+  resizeCanvas(); resetGame();
+}
+
+function resetGame() {
+  player={x:2.5,y:2.5,angle:0,health:100,armor:50,ammo:50,score:0,kills:0};
+  pickups=[
+    {x:3,y:6,type:'health',active:true},{x:8,y:12,type:'ammo',active:true},
+    {x:17,y:2,type:'health',active:true},{x:15,y:14,type:'ammo',active:true},
+  ];
+  spawnEnemies(); updateHUD();
+  gameRunning=true; damageFlash=0; weaponFire=0; weaponBob=0;
+  lastTime=performance.now();
+  requestAnimationFrame(gameLoop);
+}
+
+function restartGame() {
+  document.getElementById('game-over').style.display='none';
+  resizeCanvas(); resetGame();
+}
+
+window.addEventListener('resize', ()=>{ if(gameRunning) resizeCanvas(); });
+
+// Set correct label
+document.getElementById('title-click').textContent = isMobile ? '[ TAP TO START ]' : '[ CLICK TO START ]';
+</script>
+</body>
+</html>
